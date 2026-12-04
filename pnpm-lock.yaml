@@ -12,8 +12,8 @@ importers:
   .:
     devDependencies:
       '@nish/ui':
-        specifier: npm:nish-ui@3.3.0
-        version: nish-ui@3.3.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: npm:nish-ui@3.5.0
+        version: nish-ui@3.5.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       concurrently:
         specifier: ^9.2.5
         version: 9.2.5
@@ -64,8 +64,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/shared
       '@nish/ui':
-        specifier: npm:nish-ui@3.3.0
-        version: nish-ui@3.3.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: npm:nish-ui@3.5.0
+        version: nish-ui@3.5.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-query':
         specifier: ^5.108.4
         version: 5.108.4(@types/react@19.3.3)(react@19.3.1)
@@ -1965,6 +1965,9 @@ packages:
     resolution: {integrity: sha512-AC/7JofJvZGrrneWNaEnJeOLUx+JlGt7tNa0wZiRPT4MY1wmfKjt2+6O2p2uz2+skll8OZZmJMNqeke7kKbNgQ==}
     hasBin: true
 
+  jose@6.2.15:
+    resolution: {integrity: sha512-qdF6ewcZARtef63fJ9AKKZPgxw+t7USH6HLXYcD4CrdmSvDp79rpJSPFEKc90QBeGS63u1KQtN2MZQHC0yDIzA==}
+
   js-tokens@4.0.0:
     resolution: {integrity: sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ==}
 
@@ -2360,8 +2363,8 @@ packages:
   natural-compare@1.4.0:
     resolution: {integrity: sha512-OWND8ei3VtNC9h7V60qff3SVobHr996CTwgxubgyQYEpg290h9J0buyECNNJexkFm5sOajh5G116RYA1c8ZMSw==}
 
-  nish-ui@3.3.0:
-    resolution: {integrity: sha512-mF3EW5eps+H2NlGXx+F19OXxQlv2o8mzj2sEghnBP+FHlFV/6II4wIAtc7gamD3TM/VYr0M0TuqGETJPjS7pKg==}
+  nish-ui@3.5.0:
+    resolution: {integrity: sha512-OULfiVshM4zOm9m/cwxOPkGhgaIuDld8EdqNKgBvDpNqFoFnfnbv1C0cG2TMnLZVVjaM/tWqwN9d2mr2+Xdw5Q==}
     engines: {node: '>=20.19'}
     hasBin: true
     peerDependencies:
@@ -5129,6 +5132,8 @@ snapshots:
 
   jiti@2.7.0: {}
 
+  jose@6.2.15: {}
+
   js-tokens@4.0.0: {}
 
   js-yaml@4.3.2:
@@ -5698,9 +5703,10 @@ snapshots:
 
   natural-compare@1.4.0: {}
 
-  nish-ui@3.3.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  nish-ui@3.5.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       clsx: 2.1.1
+      jose: 6.2.15
       tailwind-merge: 3.7.0
     optionalDependencies:
       react: 19.3.1
