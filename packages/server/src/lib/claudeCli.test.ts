@@ -499,6 +499,7 @@ describe('buildChildEnv', () => {
       SERVER_PORT: '7432',
       DASH_API_TOKEN: 'a',
       INBOX_PASSWORD: 'pw',
+      INBOX_TOKEN: 'tok2',
       ALPACA_API_SECRET: 's',
       GITHUB_TOKEN: 'g',
     });
