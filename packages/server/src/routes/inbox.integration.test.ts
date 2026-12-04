@@ -37,6 +37,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   delete process.env.INBOX_PASSWORD;
+  delete process.env.INBOX_TOKEN;
 });
 
 describe('GET /api/inbox/items', () => {
@@ -45,7 +46,7 @@ describe('GET /api/inbox/items', () => {
     const fn = stubFetch([]);
     const res = await app.inject({ method: 'GET', url: '/api/inbox/items' });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ state: 'no-password' });
+    expect(res.json()).toEqual({ state: 'no-password', auth: 'none' });
     expect(fn).not.toHaveBeenCalled();
   });
 
@@ -56,14 +57,14 @@ describe('GET /api/inbox/items', () => {
     vi.stubGlobal('fetch', fn);
     const res = await app.inject({ method: 'GET', url: '/api/inbox/items' });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ state: 'offline' });
+    expect(res.json()).toEqual({ state: 'offline', auth: 'password' });
   });
 
   it('returns bad-password when the login answers 401', async () => {
     stubFetch([['/api/login', () => jsonRes({ error: 'Wrong password.' }, 401)]]);
     const res = await app.inject({ method: 'GET', url: '/api/inbox/items' });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ state: 'bad-password' });
+    expect(res.json()).toEqual({ state: 'bad-password', auth: 'password' });
   });
 
   it('logs in, sends the cookie and no origin, and returns the list', async () => {
@@ -72,7 +73,7 @@ describe('GET /api/inbox/items', () => {
       ['/api/items', () => jsonRes(LIST)],
     ]);
     const res = await app.inject({ method: 'GET', url: '/api/inbox/items?view=snoozed&source=my-app&limit=20' });
-    expect(res.json()).toEqual({ state: 'ok', list: LIST });
+    expect(res.json()).toEqual({ state: 'ok', list: LIST, auth: 'password' });
     const [url, init] = callsTo(fn, '/api/items')[0];
     expect(url).toContain('view=snoozed');
     expect(url).toContain('source=my-app');
@@ -97,7 +98,7 @@ describe('GET /api/inbox/items', () => {
     ];
     stubFetch(routes);
     const res = await app.inject({ method: 'GET', url: '/api/inbox/items' });
-    expect(res.json()).toEqual({ state: 'ok', list: LIST });
+    expect(res.json()).toEqual({ state: 'ok', list: LIST, auth: 'password' });
     expect(logins).toBe(2);
     expect(itemCalls).toBe(2);
   });
@@ -109,7 +110,7 @@ describe('GET /api/inbox/items', () => {
       ['/api/items', () => jsonRes({ error: 'no' }, 401)],
     ]);
     const res = await app.inject({ method: 'GET', url: '/api/inbox/items' });
-    expect(res.json()).toEqual({ state: 'bad-password' });
+    expect(res.json()).toEqual({ state: 'bad-password', auth: 'password' });
     expect(callsTo(fn, '/api/login')).toHaveLength(2);
     expect(callsTo(fn, '/api/items')).toHaveLength(2);
   });
@@ -245,7 +246,7 @@ describe('POST /api/inbox/items/...', () => {
     delete process.env.INBOX_PASSWORD;
     const np = await app.inject({ method: 'POST', url: '/api/inbox/items/1/handle', payload: {} });
     expect(np.statusCode).toBe(400);
-    expect(np.json().error).toBe('Add the Inbox password in Settings → Developer.');
+    expect(np.json().error).toBe('Add the Inbox token in Settings → Developer.');
 
     process.env.INBOX_PASSWORD = 'x';
     resetInboxSession();
@@ -320,5 +321,75 @@ describe('inbox request guards (CSRF / DNS rebinding)', () => {
     const res = await app.inject({ method: 'GET', url: '/api/inbox/items', headers: { host: 'evil.example:7432' } });
     expect(res.statusCode).toBe(403);
     expect(fn).not.toHaveBeenCalled();
+  });
+});
+
+describe('service-token mode (INBOX_TOKEN set)', () => {
+  beforeEach(() => {
+    process.env.INBOX_TOKEN = 'nish_inbox_tok';
+  });
+
+  it('sends Bearer to /api/v1/inbox/*, no cookie, no origin, and never calls /login', async () => {
+    const fn = stubFetch([
+      ['/api/v1/inbox/items', () => jsonRes(LIST)],
+    ]);
+    const res = await app.inject({ method: 'GET', url: '/api/inbox/items?view=snoozed&source=my-app' });
+    expect(res.json()).toEqual({ state: 'ok', list: LIST, auth: 'token' });
+    const [url, init] = callsTo(fn, '/api/v1/inbox/items')[0];
+    expect(url.startsWith('http://127.0.0.1:8805/api/v1/inbox/items?')).toBe(true);
+    expect(url).toContain('view=snoozed');
+    const headers = init.headers as Record<string, string>;
+    expect(headers.authorization).toBe('Bearer nish_inbox_tok');
+    expect(headers.accept).toBe('application/json');
+    expect(Object.keys(headers).map((k) => k.toLowerCase())).not.toContain('cookie');
+    expect(Object.keys(headers).map((k) => k.toLowerCase())).not.toContain('origin');
+    expect(callsTo(fn, '/login')).toHaveLength(0);
+  });
+
+  it('the token wins over a password', async () => {
+    const fn = stubFetch([['/api/v1/inbox/items', () => jsonRes(LIST)]]);
+    const res = await app.inject({ method: 'GET', url: '/api/inbox/items' });
+    expect(res.json().auth).toBe('token');
+    expect(callsTo(fn, '/login')).toHaveLength(0);
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it('a 401 gives bad-password once, with no login and no retry', async () => {
+    const fn = stubFetch([['/api/v1/inbox/items', () => jsonRes({ error: 'Unauthorized' }, 401)]]);
+    const res = await app.inject({ method: 'GET', url: '/api/inbox/items' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ state: 'bad-password', auth: 'token' });
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(callsTo(fn, '/login')).toHaveLength(0);
+  });
+
+  it('a 403 says the token is missing a scope', async () => {
+    stubFetch([['/api/v1/inbox/items/4/handle', () => jsonRes({ error: 'Forbidden' }, 403)]]);
+    const res = await app.inject({ method: 'POST', url: '/api/inbox/items/4/handle', payload: {} });
+    expect(res.statusCode).toBe(502);
+    expect(res.json().error).toBe('The Inbox token is missing a scope.');
+  });
+
+  it('proxies mutations to /api/v1/inbox with Bearer and a JSON body', async () => {
+    const fn = stubFetch([
+      ['/api/v1/inbox/items/3/snooze', () => jsonRes({ id: 3 })],
+      ['/api/v1/inbox/items/5/actions/rerun', () => jsonRes({ id: 5 })],
+    ]);
+    const until = '2026-11-01T08:00:00.000Z';
+    expect((await app.inject({ method: 'POST', url: '/api/inbox/items/3/snooze', payload: { until } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'POST', url: '/api/inbox/items/5/actions/rerun', payload: {} })).statusCode).toBe(200);
+    const [, init] = callsTo(fn, '/items/3/snooze')[0];
+    const headers = init.headers as Record<string, string>;
+    expect(headers.authorization).toBe('Bearer nish_inbox_tok');
+    expect(headers['content-type']).toBe('application/json');
+    expect(init.body).toBe(JSON.stringify({ until }));
+    expect(callsTo(fn, '/login')).toHaveLength(0);
+  });
+
+  it('maps a rejected token on a mutation to 401 with token wording', async () => {
+    stubFetch([['/api/v1/inbox/items/1/handle', () => jsonRes({ error: 'Unauthorized' }, 401)]]);
+    const res = await app.inject({ method: 'POST', url: '/api/inbox/items/1/handle', payload: {} });
+    expect(res.statusCode).toBe(401);
+    expect(res.json().error).toBe('The Inbox token was not accepted.');
   });
 });

@@ -15,6 +15,7 @@ export const CREDENTIAL_KEYS = [
   'GITHUB_TOKEN',
   'CLAUDE_CODE_OAUTH_TOKEN',
   'INBOX_PASSWORD',
+  'INBOX_TOKEN',
 ] as const;
 
 export type CredentialKey = typeof CREDENTIAL_KEYS[number];
@@ -92,5 +93,12 @@ export const CREDENTIAL_DEFS: CredentialDef[] = [
     label: 'Password',
     service: 'Inbox',
     hint: 'The Inbox page password (the inbox service on the PC, 127.0.0.1:8805). Leave empty on the Mac.',
+  },
+  {
+    // Deliberately NOT in build.mjs BUILTIN_KEYS
+    key: 'INBOX_TOKEN',
+    label: 'Token',
+    service: 'Inbox',
+    hint: "Inbox token (from the PC's inbox service tokens). Takes the place of the password.",
   },
 ];

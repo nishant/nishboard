@@ -4,6 +4,27 @@ All changes organized by pull request, newest first. Format is documented under 
 
 ---
 
+## [PR #211] feat: inbox service token
+**Branch:** feat/inbox-token → master
+**Date:** 2026-12-04
+
+### Context
+The inbox moves into Control Room on port 8805, and no password login is left there. Nishboard reads it through a service token instead.
+
+### Added
+- `INBOX_TOKEN` credential (Settings → Developer → Inbox, label Token). Not baked into builds; `claudeCli` strips it from the CLI child env with the other credential keys.
+- `inboxClient.ts`: with a token, every request goes to `${INBOX_API}/v1/inbox<path>` with `authorization: Bearer <token>`, and `/login` is never called. A 401 throws `InboxBadPasswordError` with no retry; a 403 throws `InboxUpstreamError(403, 'The Inbox token is missing a scope.')`. The token wins over a password. `inboxAuthMode()` reports `token`, `password` or `none`.
+- `InboxFeedData.auth` (`'token' | 'password' | 'none'`) on `GET /api/inbox/items`.
+
+### Changed
+- Inbox widget copy: `Add the Inbox token` and `Inbox token not accepted`. The password wording stays only when the token is unset and a password is set.
+- Mutation errors name the token: `Add the Inbox token in Settings → Developer.`, and a rejected credential says token or password to match the one in use.
+
+### Notes
+- Without a token, the legacy password login is unchanged. `INBOX_PASSWORD` stays for one release.
+
+---
+
 ## [PR #202] audit-p3: fix 28 audit findings (secrets, stale widget state, loop and validation bugs)
 **Branch:** audit-burn1 → master
 **Date:** 2026-11-11
