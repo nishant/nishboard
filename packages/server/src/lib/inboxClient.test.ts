@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { InboxBadPasswordError, InboxOfflineError, InboxUpstreamError, inboxRequest, resetInboxSession } from './inboxClient';
+import {
+  InboxBadPasswordError, InboxNoPasswordError, InboxOfflineError, InboxUpstreamError, inboxAuthMode, inboxRequest, resetInboxSession,
+} from './inboxClient';
 import { jsonRes } from '../test/fetchStub';
 
 function loginRes(token: string): Response {
@@ -14,6 +16,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   delete process.env.INBOX_PASSWORD;
+  delete process.env.INBOX_TOKEN;
 });
 
 describe('inboxRequest re-login', () => {
@@ -94,5 +97,58 @@ describe('inboxRequest body parsing', () => {
   it('maps a timeout while reading the body to InboxOfflineError', async () => {
     stub(() => okBody(async () => { throw new DOMException('timed out', 'TimeoutError'); }));
     await expect(inboxRequest('GET', '/items')).rejects.toBeInstanceOf(InboxOfflineError);
+  });
+});
+
+describe('inboxRequest with INBOX_TOKEN', () => {
+  beforeEach(() => {
+    process.env.INBOX_TOKEN = 'nish_inbox_abc';
+  });
+
+  it('picks the mode: token over password, then password, then none', () => {
+    expect(inboxAuthMode()).toBe('token');
+    delete process.env.INBOX_TOKEN;
+    expect(inboxAuthMode()).toBe('password');
+    delete process.env.INBOX_PASSWORD;
+    expect(inboxAuthMode()).toBe('none');
+  });
+
+  it('sends one Bearer request to /v1/inbox and never logs in', async () => {
+    const fn = vi.fn(async (_input: string | URL, _init?: RequestInit) => jsonRes({ ok: true }));
+    vi.stubGlobal('fetch', fn);
+    expect(await inboxRequest('POST', '/items/2/handle', {})).toEqual({ ok: true });
+    expect(fn).toHaveBeenCalledTimes(1);
+    const [url, init] = fn.mock.calls[0];
+    expect(String(url)).toBe('http://127.0.0.1:8805/api/v1/inbox/items/2/handle');
+    expect(init?.headers).toEqual({
+      authorization: 'Bearer nish_inbox_abc',
+      accept: 'application/json',
+      'content-type': 'application/json',
+    });
+  });
+
+  it('throws InboxBadPasswordError on 401 without a retry or a login, every time', async () => {
+    const fn = vi.fn(async () => jsonRes({ error: 'Unauthorized' }, 401));
+    vi.stubGlobal('fetch', fn);
+    await expect(inboxRequest('GET', '/items')).rejects.toBeInstanceOf(InboxBadPasswordError);
+    await expect(inboxRequest('GET', '/items')).rejects.toBeInstanceOf(InboxBadPasswordError);
+    expect(fn).toHaveBeenCalledTimes(2);
+    expect(fn.mock.calls.every((c: unknown[]) => !String(c[0]).endsWith('/login'))).toBe(true);
+  });
+
+  it('throws a 403 InboxUpstreamError naming the missing scope', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonRes({ error: 'Forbidden' }, 403)));
+    const err = await inboxRequest('GET', '/items').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(InboxUpstreamError);
+    expect(err).toMatchObject({ status: 403, message: 'The Inbox token is missing a scope.' });
+  });
+
+  it('throws InboxNoPasswordError with neither credential, without a fetch', async () => {
+    delete process.env.INBOX_TOKEN;
+    delete process.env.INBOX_PASSWORD;
+    const fn = vi.fn();
+    vi.stubGlobal('fetch', fn);
+    await expect(inboxRequest('GET', '/items')).rejects.toBeInstanceOf(InboxNoPasswordError);
+    expect(fn).not.toHaveBeenCalled();
   });
 });

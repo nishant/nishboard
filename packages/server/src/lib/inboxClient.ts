@@ -1,10 +1,13 @@
 import { cred } from './env';
 
-// Client for the local Inbox service (nishant/inbox, loopback 127.0.0.1:8805).
-// It authenticates with its own password login → `inbox_session` cookie, which
-// we keep in MEMORY only. Plain global fetch sends no Origin header and a
-// loopback Host, which is exactly what the inbox requires. Only `/api/*` is
-// ever called — never `/ingest/*`. The password and cookie are never logged.
+// Client for the local Inbox service (loopback 127.0.0.1:8805).
+// With the INBOX_TOKEN credential set, every request goes to the service-token
+// API `/api/v1/inbox/*` with `authorization: Bearer <token>`, and no login is
+// ever made. Without a token it falls back to the legacy password login →
+// `inbox_session` cookie, which we keep in MEMORY only. Plain global fetch
+// sends no Origin header and a loopback Host, which is exactly what the inbox
+// requires. Only `/api/*` is ever called — never `/ingest/*`. The token,
+// password and cookie are never logged.
 
 export const INBOX_API = process.env.INBOX_API_URL || 'http://127.0.0.1:8805/api';
 
@@ -13,14 +16,23 @@ const COOKIE_NAME = 'inbox_session';
 
 /** Unreachable service or timeout. */
 export class InboxOfflineError extends Error {}
-/** cred('INBOX_PASSWORD') is empty. */
+/** Neither cred('INBOX_TOKEN') nor cred('INBOX_PASSWORD') is set. */
 export class InboxNoPasswordError extends Error {}
-/** The login (or a retried request) answered 401. */
+/** The login (or a retried request) answered 401, or the token was rejected. */
 export class InboxBadPasswordError extends Error {}
 export class InboxUpstreamError extends Error {
   constructor(public readonly status: number, message: string) {
     super(message);
   }
+}
+
+export type InboxAuthMode = 'token' | 'password' | 'none';
+
+/** Which credential inboxRequest will use: the token wins over a password. */
+export function inboxAuthMode(): InboxAuthMode {
+  if (cred('INBOX_TOKEN')) return 'token';
+  if (cred('INBOX_PASSWORD')) return 'password';
+  return 'none';
 }
 
 let sessionToken: string | null = null;
@@ -81,31 +93,44 @@ function login(password: string): Promise<string> {
   return loginInFlight;
 }
 
-async function send(method: 'GET' | 'POST', path: string, token: string, body: unknown, timeoutMs: number): Promise<Response> {
-  const headers: Record<string, string> = { cookie: `${COOKIE_NAME}=${token}`, accept: 'application/json' };
+async function send(
+  method: 'GET' | 'POST',
+  url: string,
+  auth: Record<string, string>,
+  body: unknown,
+  timeoutMs: number,
+): Promise<Response> {
+  const headers: Record<string, string> = { ...auth, accept: 'application/json' };
   const init: RequestInit = { method, headers, signal: AbortSignal.timeout(timeoutMs) };
   if (method === 'POST') {
     headers['content-type'] = 'application/json';
     init.body = JSON.stringify(body ?? {});
   }
   try {
-    return await fetch(INBOX_API + path, init);
+    return await fetch(url, init);
   } catch {
     throw new InboxOfflineError('Inbox is not reachable.');
   }
 }
 
-/** `timeoutMs` defaults to 2s; item actions pass more, since the service waits up to 8s on the action's target. */
-export async function inboxRequest<T>(method: 'GET' | 'POST', path: string, body?: unknown, timeoutMs = TIMEOUT_MS): Promise<T> {
-  const password = cred('INBOX_PASSWORD');
-  if (!password) throw new InboxNoPasswordError('Inbox password is not set.');
+const cookieAuth = (token: string): Record<string, string> => ({ cookie: `${COOKIE_NAME}=${token}` });
 
+/** Service-token mode: one request, no login and no retry. */
+async function tokenRequest(method: 'GET' | 'POST', path: string, token: string, body: unknown, timeoutMs: number): Promise<Response> {
+  const res = await send(method, `${INBOX_API}/v1/inbox${path}`, { authorization: `Bearer ${token}` }, body, timeoutMs);
+  if (res.status === 401) throw new InboxBadPasswordError('The Inbox token was not accepted.');
+  if (res.status === 403) throw new InboxUpstreamError(403, 'The Inbox token is missing a scope.');
+  return res;
+}
+
+/** Legacy password mode: cookie from a login, one re-login and retry on 401. */
+async function passwordRequest(method: 'GET' | 'POST', path: string, password: string, body: unknown, timeoutMs: number): Promise<Response> {
   if (badPassword !== null && badPassword === password) {
     throw new InboxBadPasswordError('The Inbox password was not accepted.');
   }
 
   let token = sessionToken ?? (await login(password));
-  let res = await send(method, path, token, body, timeoutMs);
+  let res = await send(method, INBOX_API + path, cookieAuth(token), body, timeoutMs);
   if (res.status === 401) {
     // Cached cookie rejected: log in once more and retry once, no loop.
     if (sessionToken && sessionToken !== token) {
@@ -115,11 +140,25 @@ export async function inboxRequest<T>(method: 'GET' | 'POST', path: string, body
       sessionToken = null;
       token = await login(password);
     }
-    res = await send(method, path, token, body, timeoutMs);
+    res = await send(method, INBOX_API + path, cookieAuth(token), body, timeoutMs);
     if (res.status === 401) {
       if (sessionToken === token) sessionToken = null;
       throw new InboxBadPasswordError('The Inbox password was not accepted.');
     }
+  }
+  return res;
+}
+
+/** `timeoutMs` defaults to 2s; item actions pass more, since the service waits up to 8s on the action's target. */
+export async function inboxRequest<T>(method: 'GET' | 'POST', path: string, body?: unknown, timeoutMs = TIMEOUT_MS): Promise<T> {
+  const token = cred('INBOX_TOKEN');
+  let res: Response;
+  if (token) {
+    res = await tokenRequest(method, path, token, body, timeoutMs);
+  } else {
+    const password = cred('INBOX_PASSWORD');
+    if (!password) throw new InboxNoPasswordError('Inbox token is not set.');
+    res = await passwordRequest(method, path, password, body, timeoutMs);
   }
   if (res.status === 204) return undefined as T;
   if (res.ok) {

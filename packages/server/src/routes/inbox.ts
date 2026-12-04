@@ -5,7 +5,7 @@ import type {
 import { HttpError } from '../lib/http';
 import { ALLOWED_ORIGINS } from '../lib/access';
 import {
-  inboxRequest, InboxOfflineError, InboxNoPasswordError, InboxBadPasswordError, InboxUpstreamError,
+  inboxAuthMode, inboxRequest, InboxOfflineError, InboxNoPasswordError, InboxBadPasswordError, InboxUpstreamError,
 } from '../lib/inboxClient';
 
 // Proxy to the local Inbox service. Every proxied path piece is validated here
@@ -28,9 +28,12 @@ function upstreamError(err: InboxUpstreamError): HttpError {
 function mutationError(err: unknown): unknown {
   if (err instanceof InboxOfflineError) return new HttpError(503, 'Inbox is not reachable.');
   if (err instanceof InboxNoPasswordError) {
-    return new HttpError(400, 'Add the Inbox password in Settings → Developer.');
+    return new HttpError(400, 'Add the Inbox token in Settings → Developer.');
   }
-  if (err instanceof InboxBadPasswordError) return new HttpError(401, 'The Inbox password was not accepted.');
+  if (err instanceof InboxBadPasswordError) {
+    const what = inboxAuthMode() === 'password' ? 'password' : 'token';
+    return new HttpError(401, `The Inbox ${what} was not accepted.`);
+  }
   if (err instanceof InboxUpstreamError) return upstreamError(err);
   return err;
 }
@@ -49,7 +52,7 @@ function checkId(id: string): string {
 }
 
 export const inboxRoutes: FastifyPluginAsync = async (app) => {
-  // CSRF guard. The proxy attaches the real inbox session cookie, so the
+  // CSRF guard. The proxy attaches the real inbox token or session cookie, so the
   // inbox's own Origin and content-type defenses are re-applied here. The Host
   // allowlist and the bearer token are enforced for every route by
   // lib/access.ts (registerAccessGuard), so they are not repeated.
@@ -80,13 +83,15 @@ export const inboxRoutes: FastifyPluginAsync = async (app) => {
       const qs = new URLSearchParams({ view, limit: String(limit) });
       if (source) qs.set('source', source);
       if (cursor) qs.set('cursor', cursor);
+      // Read once, before the request: the widget's copy names this credential.
+      const auth = inboxAuthMode();
       try {
         const list = await inboxRequest<InboxListData>('GET', `/items?${qs.toString()}`);
-        return { state: 'ok', list };
+        return { state: 'ok', list, auth };
       } catch (err) {
-        if (err instanceof InboxOfflineError) return { state: 'offline' };
-        if (err instanceof InboxNoPasswordError) return { state: 'no-password' };
-        if (err instanceof InboxBadPasswordError) return { state: 'bad-password' };
+        if (err instanceof InboxOfflineError) return { state: 'offline', auth };
+        if (err instanceof InboxNoPasswordError) return { state: 'no-password', auth };
+        if (err instanceof InboxBadPasswordError) return { state: 'bad-password', auth };
         if (err instanceof InboxUpstreamError) throw upstreamError(err);
         throw err;
       }

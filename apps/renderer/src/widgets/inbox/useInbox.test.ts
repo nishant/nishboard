@@ -13,6 +13,7 @@ function page(items: InboxItemData[], nextCursor: string | null, open = 1): Inbo
   return {
     state: 'ok',
     list: { items, nextCursor, counts: { open, snoozed: 0, handled: 0, urgent: 0 }, sources: [{ id: 'ci', open }] },
+    auth: 'token',
   };
 }
 
@@ -24,7 +25,7 @@ describe('nextPageParam', () => {
     expect(nextPageParam(page([], 'abc'))).toBe('abc');
   });
   it('returns undefined for non-ok pages', () => {
-    expect(nextPageParam({ state: 'offline' })).toBeUndefined();
+    expect(nextPageParam({ state: 'offline', auth: 'token' })).toBeUndefined();
   });
 });
 
@@ -40,11 +41,11 @@ describe('mergeInboxPages', () => {
     expect(m.state).toBe('ok');
   });
   it('skips non-ok later pages', () => {
-    const m = mergeInboxPages([page([item(1)], 'c'), { state: 'offline' }]);
+    const m = mergeInboxPages([page([item(1)], 'c'), { state: 'offline', auth: 'token' }]);
     expect(m.items.map((i) => i.id)).toEqual([1]);
   });
   it('gives an empty list and the state for a non-ok first page', () => {
-    const m = mergeInboxPages([{ state: 'bad-password' }]);
+    const m = mergeInboxPages([{ state: 'bad-password', auth: 'token' }]);
     expect(m).toEqual({ state: 'bad-password', items: [], first: null });
   });
 });

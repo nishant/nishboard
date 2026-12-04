@@ -119,11 +119,17 @@ export function InboxWidget() {
       />
     );
   }
+  // Password wording only while the token is unset and a password is set.
+  const usesPassword = data?.pages[0]?.auth === 'password';
   if (!isLoading && !isError && state === 'no-password') {
-    return settingsState('Add the Inbox password', 'Settings → Developer → Inbox.');
+    return usesPassword
+      ? settingsState('Add the Inbox password', 'Settings → Developer → Inbox.')
+      : settingsState('Add the Inbox token', 'Settings → Developer → Inbox.');
   }
   if (!isLoading && !isError && state === 'bad-password') {
-    return settingsState('Inbox password not accepted', 'Update it in Settings → Developer → Inbox.');
+    return usesPassword
+      ? settingsState('Inbox password not accepted', 'Update it in Settings → Developer → Inbox.')
+      : settingsState('Inbox token not accepted', 'Update it in Settings → Developer → Inbox.');
   }
 
   const failed = isError && !data;
