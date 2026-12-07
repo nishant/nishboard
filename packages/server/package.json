@@ -14,7 +14,7 @@
     "@fastify/cors": "^11.4.3",
     "dotenv": "^16.4.7",
     "fastify": "^5.12.8",
-    "systeminformation": "^5.33.26"
+    "systeminformation": "^5.33.31"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
