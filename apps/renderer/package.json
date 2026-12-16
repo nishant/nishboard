@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@dash/shared": "workspace:*",
-    "@nish/ui": "npm:nish-ui@3.17.0",
+    "@nish/ui": "npm:nish-ui@3.20.0",
     "@tanstack/react-query": "^5.108.7",
     "lucide-react": "^1.90.0",
     "react": "^19.3.1",
