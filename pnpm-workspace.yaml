@@ -10,3 +10,6 @@ minimumReleaseAgeExclude:
   - nish-ui
 overrides:
   minimatch: ^11.0.4
+  tar: ^8.0.2
+  http-cache-semantics: ^4.3.0
+  parse5: ^8.1.1
